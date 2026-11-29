@@ -68,9 +68,25 @@ export async function waitForChatGptEffortControl(
     const effortVisible = await effortButton.isVisible();
     options.signal?.throwIfAborted();
     if (effortVisible) {
-      presenceObservations += 1;
-      absenceSince = undefined;
-      if (presenceObservations >= 2) return effortButton;
+      options.signal?.throwIfAborted();
+      const effortEnabled = await effortButton.isEnabled().catch(() => false);
+      options.signal?.throwIfAborted();
+      if (effortEnabled) {
+        presenceObservations += 1;
+        absenceSince = undefined;
+        if (presenceObservations >= 2) return effortButton;
+      } else {
+        // A visible model control can still be disabled while ChatGPT hydrates the
+        // composer or finishes a previous turn. Visibility alone is not readiness:
+        // returning it here makes the subsequent Playwright click fail immediately.
+        presenceObservations = 0;
+        absenceSince = undefined;
+        if (Date.now() >= deadline) {
+          throw new Error(
+            "ChatGPT's model/effort control remained disabled. Wait for any active response to finish, reload ChatGPT in the launcher, and retry.",
+          );
+        }
+      }
       await new Promise(resolveSleep => setTimeout(resolveSleep, 100));
       continue;
     }

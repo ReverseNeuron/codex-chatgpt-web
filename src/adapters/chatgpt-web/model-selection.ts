@@ -57,6 +57,33 @@ export async function selectChatGptModelFamily(
   }
 }
 
+/**
+ * Select the newest model family actually exposed by this account. The picker can
+ * differ between accounts and rollout cohorts; smoke tests must not assume GPT-5.6
+ * (or any other single version) exists.
+ */
+export async function selectFirstAvailableChatGptModelFamily(
+  menu: EffortMenu,
+  activate: () => Promise<EffortMenu>,
+): Promise<{ menu: EffortMenu; family: ChatGptWebModelFamily }> {
+  const candidates: ChatGptWebModelFamily[] = ["6.2", "6", "5.6"];
+  for (const family of candidates) {
+    const option = await familyOption(menu, family);
+    const count = await option.count();
+    if (count > 1) throw familyError(family);
+    if (count === 1) {
+      return {
+        menu: await selectChatGptModelFamily(menu, family, activate),
+        family,
+      };
+    }
+  }
+  throw new ChatGptWebAdapterError(
+    "ChatGPT did not expose a supported GPT-6.2, GPT-6, or GPT-5.6 model row. Reload ChatGPT and verify the account's model picker. The smoke-test message was not sent.",
+    { status: 400, errorType: "invalid_request_error", code: "model_version_unavailable", retryable: false },
+  );
+}
+
 export function chatGptModelFamilyMatches(
   descriptions: readonly string[],
   family: ChatGptWebModelFamily,

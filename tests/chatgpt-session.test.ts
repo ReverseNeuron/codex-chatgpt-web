@@ -12,6 +12,7 @@ import {
   chatGptNewChatUrl,
   CHATGPT_NEW_CHAT_URL,
   detectChatGptAccountCapabilities,
+  waitForChatGptEffortControl,
 } from "../src/chatgpt-session";
 
 test.each([false, true])("new chats use the explicit mode and reject other surfaces (temporary=%s)", async useTemporaryChats => {
@@ -317,7 +318,7 @@ function reasoningPicker(options: { max?: string; locks?: Array<string | null>; 
   };
   const control = {
     first() { return this; }, filter() { return this; }, last() { return this; },
-    count: async () => 1, waitFor: async () => {}, isVisible: async () => true,
+    count: async () => 1, waitFor: async () => {}, isVisible: async () => true, isEnabled: async () => true,
     click: async () => { opened = true; },
     innerText: async () => opened ? "Thinking effort" : ["Instant", "Medium", "High", "Extra High", "Pro"][value]!,
     getAttribute: async (name: string) => name === "aria-expanded" ? String(opened) : null,
@@ -576,4 +577,23 @@ test("Pro selection verifies the persisted hidden slider through its visible own
     expect(fixture.keys).toEqual(["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"]);
     expect(fixture.value()).toBe(loseSelectionOnClose ? 0 : 4);
   }
+});
+
+test("model control readiness waits until a visible disabled control becomes enabled", async () => {
+  const fixture = reasoningPicker();
+  let enabledReads = 0;
+  fixture.control.isEnabled = async () => ++enabledReads >= 3;
+  const result = await waitForChatGptEffortControl(fixture.page as never, {
+    selectorTimeoutMs: 1_000,
+  });
+  expect(result).toBe(fixture.control as never);
+  expect(enabledReads).toBeGreaterThanOrEqual(3);
+});
+
+test("model control readiness fails with a specific message if it remains disabled", async () => {
+  const fixture = reasoningPicker();
+  fixture.control.isEnabled = async () => false;
+  await expect(waitForChatGptEffortControl(fixture.page as never, {
+    selectorTimeoutMs: 150,
+  })).rejects.toThrow("model/effort control remained disabled");
 });
