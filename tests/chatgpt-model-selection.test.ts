@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatGptModelFamilyMatches, selectChatGptModelFamily } from "../src/adapters/chatgpt-web/model-selection";
+import { chatGptModelFamilyMatches, selectChatGptModelFamily, selectFirstAvailableChatGptModelFamily } from "../src/adapters/chatgpt-web/model-selection";
 import { chatGptUsageModelFromAnnouncements } from "../src/adapters/chatgpt-web/limits";
 
 test("model selection recognizes Latest in the launcher languages without accepting other model names", async () => {
@@ -130,4 +130,36 @@ test("coexisting Latest and 6 rows resolve 6 to explicit 6 and 6.2 to Latest wit
     expect(await selectChatGptModelFamily(menu, family, async () => menu)).toBe(menu);
     expect(matched).toEqual([expectedRow]);
   }
+});
+
+test("smoke model selection prefers the newest family exposed by the account", async () => {
+  for (const [labels, expected] of [
+    [["Latest", "6", "GPT-5.6 Sol"], "6.2"],
+    [["6", "GPT-5.6 Sol"], "6"],
+    [["GPT-5.6 Sol"], "5.6"],
+  ] as const) {
+    const menu = { menu: {
+      getByRole: (_role: string, options: { name: RegExp }) => {
+        const hits = labels.filter(label => options.name.test(label));
+        return {
+          count: async () => hits.length,
+          getAttribute: async () => "true",
+          waitFor: async () => { throw new Error("Already selected"); },
+        };
+      },
+      locator: () => ({ count: async () => 1, getAttribute: async () => "true" }),
+    } } as unknown as Parameters<typeof selectChatGptModelFamily>[0];
+    const result = await selectFirstAvailableChatGptModelFamily(menu, async () => menu);
+    expect(result.family).toBe(expected);
+    expect(result.menu).toBe(menu);
+  }
+});
+
+test("smoke model selection fails closed when no supported model row is exposed", async () => {
+  const menu = { menu: {
+    getByRole: () => ({ count: async () => 0 }),
+    locator: () => ({ count: async () => 1, getAttribute: async () => "true" }),
+  } } as unknown as Parameters<typeof selectChatGptModelFamily>[0];
+  await expect(selectFirstAvailableChatGptModelFamily(menu, async () => menu))
+    .rejects.toThrow("did not expose a supported GPT-6.2, GPT-6, or GPT-5.6");
 });
